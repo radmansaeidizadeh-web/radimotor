@@ -1,0 +1,29 @@
+name = "ramir-motor"
+main = "src/index.ts"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static storefront (the existing front-end, unchanged in appearance)
+[assets]
+directory = "./public"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ramir-motor-db"
+# Replace with the id printed by: wrangler d1 create ramir-motor-db
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+ENVIRONMENT = "production"
+SESSION_TTL_DAYS = "30"
+# Optional: comma separated list of allowed origins for browser requests.
+# Leave empty to allow same-origin requests only.
+ALLOWED_ORIGINS = ""
+
+# Optional object storage for uploaded product images.
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "ramir-motor-images"

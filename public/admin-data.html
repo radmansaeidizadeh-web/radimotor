@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>رامیر موتور · دادهٔ مدیریت</title>
+<style>
+  :root {
+    --bg:#202020; --card:#303030; --line:#484848; --red:#E53935; --orange:#FF702E;
+    --text:#FFFFFF; --muted:#b9b9b9;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,"Segoe UI",Tahoma,sans-serif;padding:28px 18px 60px}
+  .wrap{max-width:1180px;margin:0 auto}
+  header{display:flex;flex-wrap:wrap;gap:14px;align-items:center;justify-content:space-between;margin-bottom:22px}
+  h1{font-size:22px;margin:0;letter-spacing:.02em}
+  h1 span{color:var(--red)}
+  .muted{color:var(--muted);font-size:13px}
+  a.link{color:var(--text);text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:8px 14px;font-size:13px}
+  a.link:hover{border-color:var(--orange);color:var(--orange)}
+  .tabs{display:flex;gap:8px;margin:18px 0}
+  .tab{background:transparent;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:8px 18px;font-size:13px;cursor:pointer}
+  .tab.on{border-color:var(--red);color:#fff;background:rgba(229,57,53,.14)}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{padding:12px 14px;text-align:right;border-bottom:1px solid rgba(72,72,72,.55);vertical-align:middle}
+  th{color:var(--muted);font-weight:500;font-size:12px;letter-spacing:.04em}
+  tr:last-child td{border-bottom:none}
+  select{background:#202020;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 9px;font-size:12.5px;min-width:130px}
+  select:focus{outline:none;border-color:var(--orange)}
+  .badge{display:inline-block;border-radius:999px;padding:3px 10px;font-size:11.5px;border:1px solid var(--line);color:var(--muted)}
+  .badge.admin{border-color:var(--red);color:#fff;background:rgba(229,57,53,.16)}
+  .empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+  .toast{position:fixed;inset-inline-start:50%;transform:translateX(50%);bottom:24px;background:#303030;border:1px solid var(--line);border-radius:10px;padding:10px 18px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none}
+  .toast.on{opacity:1}
+  .toast.err{border-color:var(--red)}
+  .spin{padding:26px;text-align:center;color:var(--muted);font-size:13px}
+  @media(max-width:720px){ th:nth-child(3),td:nth-child(3){display:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>دادهٔ <span>مدیریت</span> رامیر موتور</h1>
+      <p class="muted">سفارش‌ها و کاربران، مستقیم از پایگاه داده. دسترسی فقط با نشست مدیر.</p>
+    </div>
+    <a class="link" href="/#/admin">بازگشت به پنل مدیریت</a>
+  </header>
+
+  <div class="tabs">
+    <button class="tab on" data-tab="orders">سفارش‌ها</button>
+    <button class="tab" data-tab="users">کاربران</button>
+  </div>
+
+  <div class="panel" id="panel"><div class="spin">در حال بارگذاری…</div></div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var orderStatuses = [
+    ['pending','در انتظار'],['confirmed','تأییدشده'],['preparing','در حال آماده‌سازی'],
+    ['shipped','ارسال‌شده'],['delivered','تحویل‌شده'],['cancelled','لغوشده']
+  ];
+  var orderStatusFa = {}; orderStatuses.forEach(function (s) { orderStatusFa[s[0]] = s[1]; });
+  var panel = document.getElementById('panel');
+  var toastEl = document.getElementById('toast');
+  var tab = 'orders';
+
+  function toast(msg, isErr) {
+    toastEl.textContent = msg;
+    toastEl.className = 'toast on' + (isErr ? ' err' : '');
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(function () { toastEl.className = 'toast'; }, 2600);
+  }
+
+  function api(method, path, body) {
+    return fetch('/api' + path, {
+      method: method,
+      credentials: 'include',
+      headers: body ? { 'content-type': 'application/json' } : {},
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (res) {
+      return res.json().catch(function () { return null; }).then(function (json) {
+        if (res.status === 401 || res.status === 403) {
+          window.location.href = '/#/login';
+          throw new Error('دسترسی ندارید');
+        }
+        if (!res.ok || !json || json.ok === false) {
+          throw new Error((json && json.error && json.error.message) || 'خطای سرور');
+        }
+        return json.data;
+      });
+    });
+  }
+
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function dateFa(value) {
+    var d = new Date(value);
+    if (isNaN(d.getTime())) return value || '';
+    try { return d.toLocaleDateString('fa-IR'); } catch (e) { return d.toISOString().slice(0, 10); }
+  }
+
+  function renderOrders(rows) {
+    var table = el('table');
+    var head = el('tr');
+    ['شمارهٔ سفارش','تاریخ','مبلغ کل','وضعیت'].forEach(function (t) { head.appendChild(el('th', null, t)); });
+    var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el('tbody');
+    rows.forEach(function (row) {
+      var tr = el('tr');
+      tr.appendChild(el('td', null, row.reference || row.id));
+      tr.appendChild(el('td', null, dateFa(row.created_at)));
+      var amount = Number(row.total || 0).toLocaleString('fa-IR') + ' ' + (row.currency || 'EUR');
+      tr.appendChild(el('td', null, amount));
+      var td = el('td');
+      var select = el('select');
+      orderStatuses.forEach(function (s) {
+        var opt = el('option', null, s[1]);
+        opt.value = s[0];
+        if (s[0] === row.status) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener('change', function () {
+        api('PATCH', '/admin/orders/' + encodeURIComponent(row.id), { status: select.value })
+          .then(function () { toast('وضعیت سفارش ذخیره شد'); })
+          .catch(function (err) { toast(err.message, true); select.value = row.status; });
+      });
+      td.appendChild(select);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    panel.innerHTML = '';
+    if (!rows.length) { panel.appendChild(el('div', 'empty', 'سفارشی ثبت نشده است.')); return; }
+    panel.appendChild(table);
+  }
+
+  function renderUsers(rows) {
+    var table = el('table');
+    var head = el('tr');
+    ['نام','ایمیل','نقش','وضعیت'].forEach(function (t) { head.appendChild(el('th', null, t)); });
+    var thead = el('thead'); thead.appendChild(head); table.appendChild(thead);
+    var tbody = el('tbody');
+    rows.forEach(function (row) {
+      var tr = el('tr');
+      tr.appendChild(el('td', null, row.name || '—'));
+      tr.appendChild(el('td', null, row.email || '—'));
+      var roleTd = el('td');
+      var roleWrap = el('span', 'badge' + (row.role === 'admin' ? ' admin' : ''), row.role === 'admin' ? 'مدیر' : 'مشتری');
+      roleTd.appendChild(roleWrap);
+      tr.appendChild(roleTd);
+      var td = el('td');
+      var select = el('select');
+      [['active','فعال'],['suspended','مسدود']].forEach(function (s) {
+        var opt = el('option', null, s[1]); opt.value = s[0];
+        if (s[0] === row.status) opt.selected = true;
+        select.appendChild(opt);
+      });
+      select.addEventListener('change', function () {
+        api('PATCH', '/admin/users/' + encodeURIComponent(row.id), { status: select.value })
+          .then(function () { toast('وضعیت کاربر ذخیره شد'); })
+          .catch(function (err) { toast(err.message, true); select.value = row.status; });
+      });
+      td.appendChild(select);
+      tr.appendChild(td);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    panel.innerHTML = '';
+    if (!rows.length) { panel.appendChild(el('div', 'empty', 'کاربری ثبت نشده است.')); return; }
+    panel.appendChild(table);
+  }
+
+  function load() {
+    panel.innerHTML = '<div class="spin">در حال بارگذاری…</div>';
+    if (tab === 'orders') {
+      api('GET', '/admin/orders?limit=100').then(function (data) { renderOrders((data && data.orders) || []); })
+        .catch(function (err) { panel.innerHTML = ''; panel.appendChild(el('div', 'empty', err.message)); });
+    } else {
+      api('GET', '/admin/users?limit=200').then(function (data) { renderUsers((data && data.users) || []); })
+        .catch(function (err) { panel.innerHTML = ''; panel.appendChild(el('div', 'empty', err.message)); });
+    }
+  }
+
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('on'); });
+      btn.classList.add('on');
+      tab = btn.getAttribute('data-tab');
+      load();
+    });
+  });
+
+  api('GET', '/auth/me').then(load).catch(function () { window.location.href = '/#/login'; });
+})();
+</script>
+</body>
+</html>
