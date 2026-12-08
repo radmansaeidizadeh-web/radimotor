@@ -11,9 +11,9 @@ not_found_handling = "single-page-application"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "ramir-motor-db"
+database_name = "radimotor-db"
 # Replace with the id printed by: wrangler d1 create ramir-motor-db
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "a71c66ec-4a17-4148-a053-fd597a808546"
 migrations_dir = "migrations"
 
 [vars]
